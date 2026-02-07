@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>XR 3D Data Visualization – VR UI</title>
+
+<script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+
+<style>
+body { margin:0; overflow:hidden; }
+#fileInput { display:none; }
+</style>
+</head>
+
+<body>
+
+<!-- Hidden file input (triggered from VR button) -->
+<input type="file" id="fileInput" accept=".json">
+
+<a-scene
+  vr-mode-ui="enabled: true"
+  webxr="optionalFeatures: hand-tracking, layers">
+
+  <!-- CAMERA -->
+  <a-camera position="0 1.6 3"></a-camera>
+
+  <!-- CONTROLLERS WITH PINK RAY -->
+  <a-entity
+    laser-controls="hand: right"
+    raycaster="objects: .clickable"
+    line="color: #ff4fd8; opacity: 0.9">
+  </a-entity>
+
+  <a-entity
+    laser-controls="hand: left"
+    raycaster="objects: .clickable"
+    line="color: #ff4fd8; opacity: 0.9">
+  </a-entity>
+
+  <!-- HAND TRACKING -->
+  <a-entity hand-tracking-controls="hand: left"></a-entity>
+  <a-entity hand-tracking-controls="hand: right"></a-entity>
+
+  <!-- LIGHT -->
+  <a-entity light="type:ambient; intensity:0.9"></a-entity>
+  <a-entity light="type:directional; intensity:0.8" position="3 5 4"></a-entity>
+
+  <!-- FLOOR -->
+  <a-grid width="6" height="6" color="#ccc" rotation="-90 0 0"></a-grid>
+
+  <!-- AXES -->
+  <a-entity id="axes">
+    <a-entity line="start:0 0 0; end:3 0 0; color:red"></a-entity>
+    <a-entity line="start:0 0 0; end:0 3 0; color:green"></a-entity>
+    <a-entity line="start:0 0 0; end:0 0 3; color:blue"></a-entity>
+  </a-entity>
+
+  <!-- ================= VR UI PANEL ================= -->
+  <a-entity position="-1.4 1.4 -1">
+
+    <!-- PANEL BACK -->
+    <a-plane width="1.2" height="1.6" color="#ffffff" opacity="0.95"></a-plane>
+
+    <!-- TITLE -->
+    <a-text value="XR DATA PANEL"
+            position="0 0.7 0.01"
+            align="center"
+            color="#000"
+            scale="0.8 0.8 0.8"></a-text>
+
+    <!-- UPLOAD BUTTON -->
+    <a-plane class="clickable"
+             position="0 0.35 0.01"
+             width="0.9"
+             height="0.22"
+             color="#2563eb"
+             text="value: Upload JSON; align: center; color: white"
+             onclick="openFile()">
+    </a-plane>
+
+    <!-- GRAPH TYPE BUTTON -->
+    <a-plane class="clickable"
+             position="0 0.05 0.01"
+             width="0.9"
+             height="0.22"
+             color="#16a34a"
+             text="value: Change Graph; align: center; color: white"
+             onclick="cycleGraph()">
+    </a-plane>
+
+    <!-- PLOT BUTTON -->
+    <a-plane class="clickable"
+             position="0 -0.25 0.01"
+             width="0.9"
+             height="0.22"
+             color="#dc2626"
+             text="value: PLOT; align: center; color: white"
+             onclick="plot()">
+    </a-plane>
+
+    <!-- INFO -->
+    <a-text id="infoText"
+            value="No file loaded"
+            position="0 -0.6 0.01"
+            align="center"
+            color="#000"
+            scale="0.45 0.45 0.45"></a-text>
+
+  </a-entity>
+
+</a-scene>
+
+<script>
+/* ================= DATA + CONFIG ================= */
+
+let dataset = [];
+let graphType = "scatter";
+const AXIS_LEN = 3;
+
+const palettes = {
+ default:["#e03131","#2f9e44","#1971c2","#f08c00","#7048e8"]
+};
+
+/* ================= FILE LOAD ================= */
+
+function openFile(){
+  document.getElementById("fileInput").click();
+}
+
+fileInput.onchange = e => {
+  const r = new FileReader();
+  r.onload = ev => {
+    dataset = JSON.parse(ev.target.result);
+    dataset = dataset.map(d=>{
+      let o={};
+      Object.keys(d).forEach(k=>{
+        let n=+d[k];
+        o[k]=isNaN(n)?d[k]:n;
+      });
+      return o;
+    });
+    document.getElementById("infoText")
+      .setAttribute("value","File loaded ✔");
+  };
+  r.readAsText(e.target.files[0]);
+};
+
+/* ================= GRAPH TYPE ================= */
+
+function cycleGraph(){
+  const types=["scatter","line","bar","heatmap","donut"];
+  graphType = types[(types.indexOf(graphType)+1)%types.length];
+  document.getElementById("infoText")
+    .setAttribute("value","Graph: "+graphType);
+}
+
+/* ================= PLOT ================= */
+
+function plot(){
+  if(dataset.length===0){
+    document.getElementById("infoText")
+      .setAttribute("value","Upload JSON first");
+    return;
+  }
+
+  document.querySelectorAll(".plot").forEach(e=>e.remove());
+
+  const keys = Object.keys(dataset[0]);
+  const x=keys[0], y=keys[1], z=keys[2]||keys[1];
+
+  const mx=Math.max(...dataset.map(d=>d[x]))||1;
+  const my=Math.max(...dataset.map(d=>d[y]))||1;
+  const mz=Math.max(...dataset.map(d=>d[z]))||1;
+
+  const norm=d=>({
+    x:(d[x]/mx)*AXIS_LEN,
+    y:(d[y]/my)*AXIS_LEN,
+    z:(d[z]/mz)*AXIS_LEN
+  });
+
+  const scene=document.querySelector("a-scene");
+  let prev=null;
+
+  dataset.forEach(d=>{
+    const p=norm(d);
+
+    if(graphType==="scatter" || graphType==="line"){
+      const s=document.createElement("a-sphere");
+      s.className="plot";
+      s.setAttribute("radius","0.06");
+      s.setAttribute("position",`${p.x} ${p.y} ${p.z}`);
+      s.setAttribute("color","#2563eb");
+      scene.appendChild(s);
+
+      if(graphType==="line" && prev){
+        const l=document.createElement("a-entity");
+        l.className="plot";
+        l.setAttribute("line",
+          `start:${prev.x} ${prev.y} ${prev.z};
+           end:${p.x} ${p.y} ${p.z};
+           color:#2563eb`);
+        scene.appendChild(l);
+      }
+      prev=p;
+    }
+
+    if(graphType==="bar"){
+      const b=document.createElement("a-box");
+      b.className="plot";
+      b.setAttribute("width","0.2");
+      b.setAttribute("depth","0.2");
+      b.setAttribute("height",p.y);
+      b.setAttribute("position",`${p.x} ${p.y/2} ${p.z}`);
+      b.setAttribute("color","#16a34a");
+      scene.appendChild(b);
+    }
+  });
+}
+</script>
+
+</body>
+</html>
